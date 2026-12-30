@@ -58,7 +58,7 @@ async function calistir(akis, inputs, not, yazi) {
   const once = (await son())?.id;
   await api(`/actions/workflows/${akis}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main', inputs }) });
   not.textContent = yazi;
-  for (let i = 0; i < 80; i++) {
+  for (let i = 0; i < 200; i++) {
     await bekle(6);
     let k; try { k = await son(); } catch { continue; }
     if (k && k.id !== once && k.status === 'completed') { if (k.conclusion !== 'success') throw new Error('İşlem tamamlanamadı. Tekrar basma; Claude’a yaz, nedenine baksın.'); return; }
@@ -127,15 +127,23 @@ function satir(g, { saat, ilk, dosya, izlenme }) {
 }
 async function kisalar() {
   const yok = (v) => (e) => { if (e.durum === 404) return v; throw e; };
-  const [g, yml, iz, dal] = await Promise.all([ham('veri/gecmis.json').then((r) => r.json()), ham('.github/workflows/paylas.yml').then((r) => r.text()),
-    ham('veri/izlenme.json').then((r) => r.json()).catch(yok({ video: {} })), api(`/contents?ref=${KDAL}`).then((r) => r.json()).catch(yok([]))]);
+  const [g, yml, iz, dal, ayar] = await Promise.all([ham('veri/gecmis.json').then((r) => r.json()), ham('.github/workflows/paylas.yml').then((r) => r.text()),
+    ham('veri/izlenme.json').then((r) => r.json()).catch(yok({ video: {} })), api(`/contents?ref=${KDAL}`).then((r) => r.json()).catch(yok([])), ham('ayarlar.json').then((r) => r.json())]);
   const sira = g.filter((x) => !x.instagram), biten = g.filter((x) => x.instagram).reverse(), saatler = sonrakiler(yml, sira.length), gunluk = [...yml.matchAll(/cron: '/g)].length;
   const top = g.reduce((t, x) => t + (iz.video[x.ytId]?.izlenme ?? 0), 0), kutu = (b, y) => el('div', {}, el('b', { textContent: b }), y);
   const not = el('p'), tazele = el('button', { className: 's', textContent: 'İzlenmeleri güncelle' }); not.setAttribute('role', 'status');
   tazele.onclick = async () => { tazele.disabled = true; try { await calistir('site.yml', {}, not, 'YouTube’dan sayılar alınıyor. Bir iki dakika sürer.'); await ac(); } catch (e) { not.textContent = e.message; tazele.disabled = false; } };
+  // Üretim: yalnızca o günün eksik videoları yapılır; tamamsa tuş kapalıdır.
+  const bugun = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date()), eksik = Math.max(0, ayar.gunlukUretim - g.filter((x) => x.tarih === bugun).length);
+  const unot = el('p'), uret = el('button', { className: 'k', disabled: !eksik, textContent: eksik ? `Bugünün videolarını üret (${eksik})` : 'Bugünün videoları hazır' }); unot.setAttribute('role', 'status');
+  uret.onclick = async () => {
+    uret.disabled = true;
+    try { await calistir('uret.yml', { yenile: '' }, unot, `${eksik} video üretiliyor. Bitince sıraya düşer, sayfayı kapatsan da devam eder.`); await ac(); $('mesaj').textContent = 'Yeni videolar sıraya eklendi.'; }
+    catch (e) { unot.textContent = e.message; uret.disabled = false; }
+  };
   $('kisa').replaceChildren(
     el('div', { className: 'o' }, kutu(sira.length, `sırada${gunluk ? `, ${sayi(Math.floor(sira.length / gunluk * 10) / 10)} gün yeter` : ''}`), kutu(biten.filter((x) => tamam(x.instagram)).length, 'paylaşıldı'), kutu(saatler[0] ? new Date(saatler[0]).toLocaleTimeString('tr-TR', { timeZone: 'Europe/Istanbul', hour: '2-digit', minute: '2-digit' }) : '-', 'sıradaki paylaşım'), kutu(iz.guncel ? sayi(top) : '-', iz.guncel ? `YouTube izlenmesi (${tr(iz.guncel)})` : 'YouTube izlenmesi')),
-    el('section', {}, el('h2', { textContent: 'Sırada' }), ...(sira.length ? sira.map((x, i) => satir(x, { saat: saatler[i], ilk: !i, dosya: dal.find((d) => d.name === x.dosya) })) : [el('p', { textContent: 'Sıra boş. Yeni videolar her sabah kendiliğinden üretilir.' })])),
+    el('section', {}, el('h2', { textContent: 'Sırada' }), el('p', { style: 'margin-bottom:12px' }, uret, unot), ...(sira.length ? sira.map((x, i) => satir(x, { saat: saatler[i], ilk: !i, dosya: dal.find((d) => d.name === x.dosya) })) : [el('p', { textContent: 'Sıra boş. Yeni videolar her sabah kendiliğinden üretilir.' })])),
     el('section', {}, el('h2', { textContent: 'Paylaşılanlar' }), el('p', { style: 'margin-bottom:12px' }, tazele, not), ...biten.map((x) => satir(x, { izlenme: iz.video[x.ytId] }))));
 }
 async function uzunlar() {
