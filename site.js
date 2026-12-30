@@ -114,6 +114,9 @@ function satir(g, { saat, ilk, dosya, izlenme }) {
     };
     in_.onclick = () => indir(g.dosya, dosya.size, in_, cubuk, not, KDAL); tus.append(izle, in_);
   }
+  // YouTube'a ileri tarihle yüklenen video, saati gelene kadar "planlı" görünür.
+  const planli = tamam(g.youtube) && g.ytYayin && new Date(g.ytYayin) > new Date();
+  const rozet = planli ? el('span', { className: 'r kuruldu', textContent: `YouTube’da planlı: ${tr(g.ytYayin)}` }) : saat && tamam(g.youtube) ? el('span', { className: 'r yayinda', textContent: 'YouTube’da yayında' }) : '';
   if (saat && !g.instagram && !g.youtube) {
     const p = el('button', { className: 'k', textContent: 'Şimdi paylaş' });
     p.onclick = () => {
@@ -128,8 +131,8 @@ function satir(g, { saat, ilk, dosya, izlenme }) {
     };
     tus.append(p);
   }
-  if (/^[\w-]{11}$/.test(g.ytId ?? '')) tus.append(el('a', { className: 'd', href: `https://youtube.com/shorts/${g.ytId}`, target: '_blank', rel: 'noreferrer', textContent: 'YouTube’da aç' }));
-  return el('div', { className: `v${ilk ? ' ilk' : ''}` }, el('strong', { textContent: g.sira }), el('div', {}, el('h3', { textContent: baslik }), el('small', { textContent: bilgi.join(' · ') })), tus, kutu);
+  if (/^[\w-]{11}$/.test(g.ytId ?? '')) tus.append(el('a', { className: 'd', href: planli ? `https://studio.youtube.com/video/${g.ytId}/edit` : `https://youtube.com/shorts/${g.ytId}`, target: '_blank', rel: 'noreferrer', textContent: 'YouTube’da aç' }));
+  return el('div', { className: `v${ilk ? ' ilk' : ''}` }, el('strong', { textContent: g.sira }), el('div', {}, el('h3', { textContent: baslik }), el('small', { textContent: bilgi.join(' · ') }), rozet), tus, kutu);
 }
 async function kisalar() {
   const yok = (v) => (e) => { if (e.durum === 404) return v; throw e; };
