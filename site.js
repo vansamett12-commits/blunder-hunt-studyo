@@ -22,10 +22,10 @@ function durumu(d) {
   return d.yayin ? ['kuruldu', `Kuruldu: ${tr(d.yayin)}`] : ['kuruldu', 'YouTube’da gizli'];
 }
 
-async function indir(dosya, boyut, dugme, cubuk, not) {
+async function indir(dosya, boyut, dugme, cubuk, not, dal = DAL) {
   dugme.disabled = true; cubuk.hidden = false; cubuk.value = 0; not.textContent = '';
   try {
-    const oku = (await ham(dosya, DAL)).body.getReader(), parca = []; let n = 0;
+    const oku = (await ham(dosya, dal)).body.getReader(), parca = []; let n = 0;
     for (;;) { const { done, value } = await oku.read(); if (done) break; parca.push(value); n += value.length; cubuk.value = n / boyut; }
     if (n !== boyut) throw new Error('İndirme yarıda kaldı, tekrar dene.');
     const u = URL.createObjectURL(new Blob(parca, { type: 'video/mp4' }));
@@ -47,17 +47,23 @@ function sor(baslik) {
     s.showModal();
   });
 }
-async function calistir(ad, adim, saat, not) {
-  const son = async () => (await (await api(`/actions/workflows/${AKIS}/runs?per_page=1`)).json()).workflow_runs[0];
+const MESGUL = [AKIS, 'paylas.yml', 'uret.yml', 'site.yml'];
+async function bosMu(akis) {
+  const l = (await (await api('/actions/runs?per_page=15')).json()).workflow_runs, grup = akis === AKIS ? [AKIS] : MESGUL.slice(1);
+  if (l.some((k) => k.status !== 'completed' && grup.some((m) => k.path?.includes(m)))) throw new Error('Sistem şu an başka bir iş yapıyor. Birkaç dakika sonra tekrar dene.');
+}
+async function calistir(akis, inputs, not, yazi) {
+  await bosMu(akis);
+  const son = async () => (await (await api(`/actions/workflows/${akis}/runs?per_page=1`)).json()).workflow_runs[0];
   const once = (await son())?.id;
-  await api(`/actions/workflows/${AKIS}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { adim, bolum: ad, saat: saat ?? '' } }) });
-  for (let i = 0; i < 60; i++) {
-    not.textContent = adim === 'yukle' ? 'Yükleniyor. Genelde birkaç dakika sürer, sayfayı kapatsan da devam eder.' : 'YouTube’a bakılıyor...';
+  await api(`/actions/workflows/${akis}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main', inputs }) });
+  not.textContent = yazi;
+  for (let i = 0; i < 80; i++) {
     await bekle(6);
-    const k = await son();
-    if (k && k.id !== once && k.status === 'completed') { if (k.conclusion !== 'success') throw new Error('İşlem tamamlanamadı. Claude’a yaz, nedenine baksın.'); return; }
+    let k; try { k = await son(); } catch { continue; }
+    if (k && k.id !== once && k.status === 'completed') { if (k.conclusion !== 'success') throw new Error('İşlem tamamlanamadı. Tekrar basma; Claude’a yaz, nedenine baksın.'); return; }
   }
-  throw new Error('Uzun sürdü. Biraz sonra Yenile’ye bas; tekrar yüklemeye gerek yok.');
+  throw new Error('Uzun sürdü. Tekrar basma; biraz sonra Yenile’ye bas.');
 }
 
 async function kart(dosya, hepsi) {
@@ -69,24 +75,86 @@ async function kart(dosya, hepsi) {
   const in_ = el('button', { textContent: `İndir (${Math.round(dosya.size / 1e6)} MB)` }); in_.onclick = () => indir(dosya.name, dosya.size, in_, cubuk, not);
   const tus = el('span', { className: 't' }, in_);
   const is = (dugme, f) => { dugme.onclick = async () => { dugme.disabled = true; try { await f(); } catch (e) { not.textContent = e.message; dugme.disabled = false; } }; tus.append(dugme); };
-  if (!d) is(el('button', { className: 'k', textContent: 'YouTube’a yükle' }), async () => { const s = await sor(baslik); if (!s) throw new Error(''); await calistir(ad, 'yukle', s, not); await ac(); });
+  if (!d) is(el('button', { className: 'k', textContent: 'YouTube’a yükle' }), async () => { const s = await sor(baslik); if (!s) throw new Error(''); await calistir(AKIS, { adim: 'yukle', bolum: ad, saat: s }, not, 'Yükleniyor. Genelde birkaç dakika sürer, sayfayı kapatsan da devam eder.'); await ac(); });
   else {
     if (/^[\w-]{11}$/.test(d.id)) tus.append(el('a', { className: 'd', href: sinif === 'yayinda' ? `https://youtu.be/${d.id}` : `https://studio.youtube.com/video/${d.id}/edit`, target: '_blank', rel: 'noreferrer', textContent: sinif === 'yayinda' ? 'YouTube’da aç' : 'Studio’da aç' }));
-    is(el('button', { className: 's', textContent: 'Durumu tazele' }), async () => { await calistir(ad, 'kontrol', '', not); await ac(); });
+    is(el('button', { className: 's', textContent: 'Durumu tazele' }), async () => { await calistir(AKIS, { adim: 'kontrol', bolum: ad, saat: '' }, not, 'YouTube’a bakılıyor...'); await ac(); });
   }
   const yorum = bolum(md, 'Sabit yorum'), kop = el('button', { className: 's', textContent: 'Yorumu kopyala' });
   kop.onclick = () => navigator.clipboard.writeText(yorum).then(() => { kop.textContent = 'Kopyalandı'; }, () => { kop.textContent = 'Elle seçip kopyala'; });
   return el('article', {}, resim, el('div', { className: 'i' }, el('span', { className: `r ${sinif}`, textContent: yazi }), el('h2', { textContent: baslik }), tus, cubuk, not),
     el('details', {}, el('summary', { textContent: 'Açıklama, etiketler ve sabit yorum' }), el('pre', { textContent: aciklama }), el('pre', { textContent: bolum(md, 'Etiketler') }), el('pre', { textContent: yorum }), kop));
 }
-async function ac() {
-  $('giris').hidden = !!anahtar; $('yenile').hidden = $('cik').hidden = !anahtar; if (!anahtar) return $('liste').replaceChildren();
-  $('mesaj').textContent = 'Videolar getiriliyor...';
-  try {
-    const hepsi = await (await api(`/contents?ref=${DAL}`)).json(), v = hepsi.filter((x) => /^[\w-]+\.mp4$/.test(x.name)).reverse();
-    $('liste').replaceChildren(...await Promise.all(v.map((x) => kart(x, hepsi)))); $('mesaj').textContent = v.length ? '' : 'Henüz video yok.';
-  } catch (e) { $('liste').replaceChildren(); $('mesaj').textContent = e.message; }
+// --- Kısa videolar ---
+const SERI = { hata: 'Hata Avı', hiz: '3 saniyede mat', unlu: 'Usta partileri' }, sayi = (n) => n.toLocaleString('tr-TR'), gunu = (d) => new Date(d).toLocaleDateString('tr-TR', { timeZone: 'Europe/Istanbul' });
+const KDAL = 'kisa-video', tamam = (x) => x && !['hata', 'belirsiz'].includes(x);
+function sonrakiler(yml, n) { // bundan sonraki n paylaşım saati
+  const s = [...yml.matchAll(/cron: '(\d+) (\d+) \* \* \*'/g)].map((m) => [+m[2], +m[1]]), c = [], b = new Date();
+  for (let g = 0; s.length && c.length < n; g++) c.push(...s.map(([sa, dk]) => Date.UTC(b.getUTCFullYear(), b.getUTCMonth(), b.getUTCDate() + g, sa, dk)).filter((t) => t > b).sort((x, y) => x - y));
+  return c.slice(0, n);
 }
+function satir(g, { saat, ilk, dosya, izlenme }) {
+  const [baslik] = g.aciklama.split('\n'), not = el('p'), cubuk = el('progress', { max: 1, hidden: true }), kutu = el('div', { className: 'p' }, cubuk, not), tus = el('span', { className: 't' }); not.setAttribute('role', 'status');
+  const bilgi = [g.bulmacalar?.[0]?.startsWith('mac-') ? 'Büyük maç hatası' : SERI[g.seri] ?? g.seri, `${g.acilis === 'yeni' ? 'Yeni' : 'Eski'} açılış`];
+  if (saat) bilgi.unshift(`${ilk ? 'Sıradaki: ' : ''}${tr(saat)}`); else if (g.paylasildi || tamam(g.youtube)) bilgi.unshift(gunu(g.paylasildi ?? g.youtube));
+  if (izlenme) bilgi.push(`${sayi(izlenme.izlenme)} izlenme`, `${sayi(izlenme.begeni)} beğeni`, `${sayi(izlenme.yorum)} yorum`);
+  for (const [ad, d] of [['Instagram', g.instagram], ['YouTube', g.youtube]]) if (d && !tamam(d)) bilgi.push(`${ad}: kontrol gerekli`); else if (!saat && !d) bilgi.push(`${ad}: sırada`);
+  if (dosya) {
+    const izle = el('button', { className: 's', textContent: 'İzle' }), in_ = el('button', { className: 's', textContent: 'İndir' });
+    izle.onclick = async () => {
+      izle.disabled = true; not.textContent = 'Video açılıyor...';
+      try { const b = await (await ham(g.dosya, KDAL)).blob(); const v = el('video', { controls: true, playsInline: true, src: URL.createObjectURL(new Blob([b], { type: 'video/mp4' })) }); kutu.append(v); v.play().catch(() => {}); not.textContent = ''; }
+      catch (e) { not.textContent = e.message; izle.disabled = false; }
+    };
+    in_.onclick = () => indir(g.dosya, dosya.size, in_, cubuk, not, KDAL); tus.append(izle, in_);
+  }
+  if (saat && !g.instagram && !g.youtube) {
+    const p = el('button', { className: 'k', textContent: 'Şimdi paylaş' });
+    p.onclick = () => {
+      $('ne2').textContent = `No ${g.sira}: ${baslik}`; const s = $('onay2'); s.returnValue = '';
+      s.onclose = async () => {
+        if (s.returnValue !== 'evet') return;
+        document.querySelectorAll('#kisa .k').forEach((x) => { x.disabled = true; });
+        try { await calistir('paylas.yml', { sira: String(g.sira) }, not, 'Paylaşılıyor. Birkaç dakika sürer, sayfayı kapatsan da devam eder.'); await ac(); $('mesaj').textContent = `No ${g.sira} paylaşıldı.`; }
+        catch (e) { not.textContent = e.message; document.querySelectorAll('#kisa .k').forEach((x) => { x.disabled = false; }); }
+      };
+      s.showModal();
+    };
+    tus.append(p);
+  }
+  if (/^[\w-]{11}$/.test(g.ytId ?? '')) tus.append(el('a', { className: 'd', href: `https://youtube.com/shorts/${g.ytId}`, target: '_blank', rel: 'noreferrer', textContent: 'YouTube’da aç' }));
+  return el('div', { className: `v${ilk ? ' ilk' : ''}` }, el('strong', { textContent: g.sira }), el('div', {}, el('h3', { textContent: baslik }), el('small', { textContent: bilgi.join(' · ') })), tus, kutu);
+}
+async function kisalar() {
+  const yok = (v) => (e) => { if (e.durum === 404) return v; throw e; };
+  const [g, yml, iz, dal] = await Promise.all([ham('veri/gecmis.json').then((r) => r.json()), ham('.github/workflows/paylas.yml').then((r) => r.text()),
+    ham('veri/izlenme.json').then((r) => r.json()).catch(yok({ video: {} })), api(`/contents?ref=${KDAL}`).then((r) => r.json()).catch(yok([]))]);
+  const sira = g.filter((x) => !x.instagram), biten = g.filter((x) => x.instagram).reverse(), saatler = sonrakiler(yml, sira.length), gunluk = [...yml.matchAll(/cron: '/g)].length;
+  const top = g.reduce((t, x) => t + (iz.video[x.ytId]?.izlenme ?? 0), 0), kutu = (b, y) => el('div', {}, el('b', { textContent: b }), y);
+  const not = el('p'), tazele = el('button', { className: 's', textContent: 'İzlenmeleri güncelle' }); not.setAttribute('role', 'status');
+  tazele.onclick = async () => { tazele.disabled = true; try { await calistir('site.yml', {}, not, 'YouTube’dan sayılar alınıyor. Bir iki dakika sürer.'); await ac(); } catch (e) { not.textContent = e.message; tazele.disabled = false; } };
+  $('kisa').replaceChildren(
+    el('div', { className: 'o' }, kutu(sira.length, `sırada${gunluk ? `, ${sayi(Math.floor(sira.length / gunluk * 10) / 10)} gün yeter` : ''}`), kutu(biten.filter((x) => tamam(x.instagram)).length, 'paylaşıldı'), kutu(saatler[0] ? new Date(saatler[0]).toLocaleTimeString('tr-TR', { timeZone: 'Europe/Istanbul', hour: '2-digit', minute: '2-digit' }) : '-', 'sıradaki paylaşım'), kutu(iz.guncel ? sayi(top) : '-', iz.guncel ? `YouTube izlenmesi (${tr(iz.guncel)})` : 'YouTube izlenmesi')),
+    el('section', {}, el('h2', { textContent: 'Sırada' }), ...(sira.length ? sira.map((x, i) => satir(x, { saat: saatler[i], ilk: !i, dosya: dal.find((d) => d.name === x.dosya) })) : [el('p', { textContent: 'Sıra boş. Yeni videolar her sabah kendiliğinden üretilir.' })])),
+    el('section', {}, el('h2', { textContent: 'Paylaşılanlar' }), el('p', { style: 'margin-bottom:12px' }, tazele, not), ...biten.map((x) => satir(x, { izlenme: iz.video[x.ytId] }))));
+}
+async function uzunlar() {
+  const hepsi = await (await api(`/contents?ref=${DAL}`)).json(), v = hepsi.filter((x) => /^[\w-]+\.mp4$/.test(x.name)).reverse();
+  $('liste').replaceChildren(...(v.length ? await Promise.all(v.map((x) => kart(x, hepsi))) : [el('p', { textContent: 'Henüz uzun video yok.' })]));
+}
+function sekme() {
+  const u = location.hash === '#uzun'; $('liste').hidden = !anahtar || !u; $('kisa').hidden = !anahtar || u;
+  document.querySelectorAll('nav a').forEach((a) => { if ((a.hash === '#uzun') === u) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+}
+async function ac() {
+  $('giris').hidden = !!anahtar; $('nav').hidden = $('yenile').hidden = $('cik').hidden = !anahtar; sekme();
+  if (!anahtar) { $('liste').replaceChildren(); $('kisa').replaceChildren(); return; }
+  $('mesaj').textContent = 'Getiriliyor...';
+  const h = (await Promise.allSettled([kisalar(), uzunlar()])).find((x) => x.status === 'rejected');
+  $('mesaj').textContent = h ? h.reason.message : '';
+  if (h?.reason.durum === 401) { $('liste').replaceChildren(); $('kisa').replaceChildren(); }
+}
+addEventListener('hashchange', () => { sekme(); scrollTo(0, 0); });
 $('giris').onsubmit = (e) => { e.preventDefault(); anahtar = $('anahtar').value.trim(); $('anahtar').value = ''; try { localStorage.setItem(AD, anahtar); } catch { /* yalnız bu oturum */ } ac(); };
 $('cik').onclick = () => { anahtar = ''; try { localStorage.removeItem(AD); } catch { /* yok */ } $('mesaj').textContent = ''; ac(); };
 $('yenile').onclick = ac;
