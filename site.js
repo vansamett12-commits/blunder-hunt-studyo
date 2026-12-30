@@ -92,7 +92,7 @@ async function kart(dosya, hepsi, iz) {
   return { kutu, sinif, yayin: d?.yayin, z };
 }
 // --- Kısa videolar ---
-const SERI = { hata: 'Hata Avı', hiz: '3 saniyede mat', unlu: 'Usta partileri' }, sayi = (n) => n.toLocaleString('tr-TR'), gunu = (d) => new Date(d).toLocaleDateString('tr-TR', { timeZone: 'Europe/Istanbul' });
+const SERI = { hata: 'Hata Avı', hiz: '3 saniyede mat', unlu: 'Usta partileri', uzun: 'Uzun videodan' }, sayi = (n) => n.toLocaleString('tr-TR'), gunu = (d) => new Date(d).toLocaleDateString('tr-TR', { timeZone: 'Europe/Istanbul' });
 const KDAL = 'kisa-video', tamam = (x) => x && !['hata', 'belirsiz'].includes(x);
 function sonrakiler(yml, n) { // bundan sonraki n paylaşım saati
   const s = [...yml.matchAll(/cron: '(\d+) (\d+) \* \* \*'/g)].map((m) => [+m[2], +m[1]]), c = [], b = new Date();
@@ -101,7 +101,7 @@ function sonrakiler(yml, n) { // bundan sonraki n paylaşım saati
 }
 function satir(g, { saat, ilk, dosya, izlenme }) {
   const [baslik] = g.aciklama.split('\n'), not = el('p'), cubuk = el('progress', { max: 1, hidden: true }), kutu = el('div', { className: 'p' }, cubuk, not), tus = el('span', { className: 't' }); not.setAttribute('role', 'status');
-  const bilgi = [g.bulmacalar?.[0]?.startsWith('mac-') ? 'Büyük maç hatası' : SERI[g.seri] ?? g.seri, `${g.acilis === 'yeni' ? 'Yeni' : 'Eski'} açılış`];
+  const bilgi = [g.bulmacalar?.[0]?.startsWith('mac-') ? 'Büyük maç hatası' : SERI[g.seri] ?? g.seri, ...(g.rezerv ? [] : [`${g.acilis === 'yeni' ? 'Yeni' : 'Eski'} açılış`])];
   if (saat) bilgi.unshift(`${ilk ? 'Sıradaki: ' : ''}${tr(saat)}`); else if (g.paylasildi || tamam(g.youtube)) bilgi.unshift(gunu(g.paylasildi ?? g.youtube));
   if (izlenme) bilgi.push(`${sayi(izlenme.izlenme)} izlenme`, `${sayi(izlenme.begeni)} beğeni`, `${sayi(izlenme.yorum)} yorum`);
   for (const [ad, d] of [['Instagram', g.instagram], ['YouTube', g.youtube]]) if (d && !tamam(d)) bilgi.push(`${ad}: kontrol gerekli`); else if (!saat && !d) bilgi.push(`${ad}: sırada`);
@@ -138,12 +138,15 @@ async function kisalar() {
   const yok = (v) => (e) => { if (e.durum === 404) return v; throw e; };
   const [g, yml, iz, dal, ayar] = await Promise.all([ham('veri/gecmis.json').then((r) => r.json()), ham('.github/workflows/paylas.yml').then((r) => r.text()),
     ham('veri/izlenme.json').then((r) => r.json()).catch(yok({ video: {} })), api(`/contents?ref=${KDAL}`).then((r) => r.json()).catch(yok([])), ham('ayarlar.json').then((r) => r.json())]);
-  const sira = g.filter((x) => !x.instagram), biten = g.filter((x) => x.instagram).reverse(), saatler = sonrakiler(yml, sira.length), gunluk = [...yml.matchAll(/cron: '/g)].length;
+  const bekleyen = g.filter((x) => !x.instagram), biten = g.filter((x) => x.instagram).reverse(), gunluk = [...yml.matchAll(/cron: '/g)].length;
+  // Saati ayrılmış (rezerv) video o saatte görünür, öbürleri kalan saatlere sırayla yerleşir.
+  const ayrik = (x) => Date.parse(`${x.rezerv.replace(' ', 'T')}:00+03:00`), dolu = new Set(bekleyen.filter((x) => x.rezerv).map(ayrik)), bos = sonrakiler(yml, bekleyen.length + 40).filter((t) => !dolu.has(t));
+  const sirali = bekleyen.map((x) => ({ x, t: x.rezerv ? ayrik(x) : bos.shift() })).sort((a, b) => a.t - b.t), sira = sirali.map((s) => s.x), saatler = sirali.map((s) => s.t);
   const top = g.reduce((t, x) => t + (iz.video[x.ytId]?.izlenme ?? 0), 0), kutu = (b, y) => el('div', {}, el('b', { textContent: b }), y);
   const not = el('p'), tazele = el('button', { className: 's', textContent: 'İzlenmeleri güncelle' }); not.setAttribute('role', 'status');
   tazele.onclick = async () => { tazele.disabled = true; try { await calistir('site.yml', {}, not, 'YouTube’dan sayılar alınıyor. Bir iki dakika sürer.'); await ac(); } catch (e) { not.textContent = e.message; tazele.disabled = false; } };
   // Üretim: yalnızca o günün eksik videoları yapılır; tamamsa tuş kapalıdır.
-  const bugun = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date()), eksik = Math.max(0, ayar.gunlukUretim - g.filter((x) => x.tarih === bugun).length);
+  const bugun = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date()), eksik = Math.max(0, ayar.gunlukUretim - g.filter((x) => x.tarih === bugun && !x.rezerv).length);
   const unot = el('p'), uret = el('button', { className: 'k', disabled: !eksik, textContent: eksik ? `Bugünün videolarını üret (${eksik})` : 'Bugünün videoları hazır' }); unot.setAttribute('role', 'status');
   uret.onclick = async () => {
     uret.disabled = true;
