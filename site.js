@@ -181,17 +181,37 @@ async function uzunlar() {
     bolme('Yayın bekleyenler', 'Bekleyen uzun video yok.', sira.map((x) => x.kutu)), bolme('Hazırlanacaklar', 'Planda video yok.', plan.map(planSatiri)),
     bolme('Yayınlananlar', 'Henüz yayınlanan uzun video yok.', biten.map((x) => x.kutu), el('p', { style: 'margin-bottom:12px' }, tazele, not)));
 }
+// Ölçüm: depodaki gerçek sayılardan çizilir. Ölçülemeyen yerde sebebi yazar.
+async function olcumler() {
+  const yok = (v) => (e) => { if (e.durum === 404) return v; throw e; }, al = (y, v) => ham(y).then((r) => r.json()).catch(yok(v));
+  const [a, hip, fikir, deney, ars, rapor] = await Promise.all([al('veri/analiz.json', null), al('veri/hipotezler.json', []), al('veri/fikirler.json', { fikirler: [] }), al('deney/plan.json', null), al('veri/arsiv.json', null), ham('veri/raporlar/gunluk.md').then((r) => r.text()).catch(yok(''))]);
+  if (!a) { $('olcum').replaceChildren(el('p', { textContent: 'Henüz ölçüm yok. İlk rapor sabah üretimiyle birlikte yazılır.' })); return; }
+  const kutu = (b, y) => el('div', {}, el('b', { textContent: b }), y), n = (x) => (x === null || x === undefined ? 'ölçülemedi' : sayi(Math.round(x * 10) / 10)), d = (o) => (o?.deger !== undefined ? sayi(o.deger) : o?.durum ?? '-');
+  const tablo = (bas, l) => el('div', { style: 'overflow-x:auto;background:#fff;border-radius:14px;padding:6px 14px' }, el('table', { style: 'width:100%;border-collapse:collapse;font-size:15px' }, el('tr', {}, ...bas.map((x) => el('th', { textContent: x, style: 'text-align:left;padding:8px;white-space:nowrap' }))), ...l.map((r) => el('tr', {}, ...r.map((x) => el('td', { textContent: x, style: 'padding:8px;border-top:1px solid #e6dcc4' }))))));
+  const bolum = (ad, ...c) => el('section', {}, el('h2', { textContent: ad }), ...c), ALAN = { bicim: 'Biçim', acilis: 'Açılış', kanca: 'Kanca', dusun: 'Düşünme süresi (sn)', saat: 'Paylaşım saati', grup: 'Deney grubu', cagri: 'Abone çağrısı' };
+  const sh = a.video.filter((v) => v.tur === 'shorts'), uz = a.video.filter((v) => v.tur === 'uzun');
+  $('olcum').replaceChildren(
+    el('div', { className: 'o' }, kutu(n(a.shorts.medyan24), `24 saatlik medyan (${a.shorts.olculen24} ölçüm)`), kutu(n(a.shorts.medyanOlgun), '48 saati dolanların medyanı'), kutu(n(a.kanal?.[2]), 'abone'), kutu(sayi(sh.filter((v) => v.izlenme >= 2000).length), '2.000 izlenmeyi geçen')),
+    bolum('Bugünün özeti', el('pre', { textContent: rapor || 'Günlük rapor henüz yazılmadı.' })),
+    bolum('Karşılaştırma', el('p', { style: 'margin-bottom:12px', textContent: 'Aynı yaştaki videolar karşılaştırılır. 5 ölçümden az olan satır ipucu bile sayılmaz.' }), ...Object.entries(ALAN).filter(([k]) => a.karsilastirma[k]?.length).map(([k, ad]) => el('div', { style: 'margin-bottom:14px' }, tablo([ad, 'Video', '24 saatlik medyan', 'Durum'], a.karsilastirma[k].map((x) => [String(x.deger), sayi(x.video), n(x.medyan), x.yeterli ? 'ilk sinyal' : 'yetersiz veri']))))),
+    bolum('İzlenme grupları', tablo(['Grup (48 saati dolan Shorts)', 'Video'], a.shorts.gruplar.map(([g, x]) => [g, sayi(x)])), el('p', { style: 'margin-top:8px', textContent: `Dağıtımı durulan: ${a.shorts.duruldu}. Gruplar bizim ayrımımız, YouTube’un eşikleri değil.` })),
+    bolum('Videolar', tablo(['No', 'Video', 'İzlenme', '24 saat', '72 saat', '7 gün', 'Abone'], [...sh, ...uz].map((v) => [v.no ?? '-', v.baslik, sayi(v.izlenme ?? 0), d(v.s24), d(v.s72), d(v.g7), v.abone ?? '-']))),
+    bolum('28 videoluk deney', el('p', { style: 'margin-bottom:12px', textContent: deney ? `Durum: ${deney.durum}. İlk gün: ${deney.basla}.` : 'Plan yok.' }), ...(deney ? [el('details', { style: 'background:#fff;border:0;border-radius:14px' }, el('summary', { textContent: 'Planı göster' }), tablo(['Gün', 'Saat', 'Grup', 'Biçim', 'Taktik'], deney.video.map((v) => [v.gun, v.saat, v.grup, v.bicim, v.taktik.join(' + ')])))] : [])),
+    bolum('Hipotezler', tablo(['No', 'Hipotez', 'Sonuç', 'Karar'], hip.map((h) => [h.no, h.ad, h.sonuc, h.karar ?? '-']))),
+    bolum('Fikirler', tablo(['Fikir', 'Tür', 'İşlendi mi', 'Not'], fikir.fikirler.map((f) => [f.ad, f.tur, f.islendi === false ? 'hayır' : String(f.islendi), f.not]))),
+    bolum('Arşiv', el('p', { textContent: ars ? `${ars.maclar.length} büyük maç konumu, ${ars.bulmacalar.length} bulmaca kayıtlı. Motordan geçen: ${[...ars.maclar, ...ars.bulmacalar].filter((b) => b.dogrulama.gecti).length}. Tekrar kullanılan: ${ars.tekrar.length}.` : 'Arşiv henüz yazılmadı.' })));
+}
 function sekme() {
-  const u = location.hash === '#uzun'; $('liste').hidden = !anahtar || !u; $('kisa').hidden = !anahtar || u;
-  document.querySelectorAll('nav a').forEach((a) => { if ((a.hash === '#uzun') === u) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  const h = ['#uzun', '#olcum'].includes(location.hash) ? location.hash : '#kisa'; for (const [k, i] of [['#uzun', 'liste'], ['#olcum', 'olcum'], ['#kisa', 'kisa']]) $(i).hidden = !anahtar || h !== k;
+  document.querySelectorAll('nav a').forEach((a) => { if (a.hash === h) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
 }
 async function ac() {
   $('giris').hidden = !!anahtar; $('nav').hidden = $('yenile').hidden = $('cik').hidden = !anahtar; sekme();
-  if (!anahtar) { $('liste').replaceChildren(); $('kisa').replaceChildren(); return; }
+  if (!anahtar) { $('liste').replaceChildren(); $('kisa').replaceChildren(); $('olcum').replaceChildren(); return; }
   $('mesaj').textContent = 'Getiriliyor...';
-  const h = (await Promise.allSettled([kisalar(), uzunlar()])).find((x) => x.status === 'rejected');
+  const h = (await Promise.allSettled([kisalar(), uzunlar(), olcumler()])).find((x) => x.status === 'rejected');
   $('mesaj').textContent = h ? h.reason.message : '';
-  if (h?.reason.durum === 401) { $('liste').replaceChildren(); $('kisa').replaceChildren(); }
+  if (h?.reason.durum === 401) { $('liste').replaceChildren(); $('kisa').replaceChildren(); $('olcum').replaceChildren(); }
 }
 addEventListener('hashchange', () => { sekme(); scrollTo(0, 0); });
 $('giris').onsubmit = (e) => { e.preventDefault(); anahtar = $('anahtar').value.trim(); $('anahtar').value = ''; try { localStorage.setItem(AD, anahtar); } catch { /* yalnız bu oturum */ } ac(); };
